@@ -5,7 +5,7 @@ All notable changes to `laser_beam_tia` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.8] - 2026-12-16
 
 ### Fixed
 - **Missed tests with Mimic and other module-reloading mocks**: Mimic copies a module lazily on its first stub, after coverage mode is back to `:none`, so the copy had no counters. From that test file on, no file recorded the module, and changes to it selected no tests. The recorder now:
