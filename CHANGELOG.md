@@ -5,6 +5,14 @@ All notable changes to `laser_beam_tia` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.11] - 2026-12-16
+
+### Fixed
+- **Elixir 1.20 / OTP 29 compatibility**: Resolved all compiler and Dialyzer warnings on Elixir 1.20.4 / OTP 29.1.1 — renamed `LaserBeamTia.Recorder.record()` to `recording()` to avoid clashing with OTP 29's new built-in `record()` type, pinned bitstring sizes in git diff parsing, removed unreachable/redundant branches in `CompilerGraph` and `MigrationDiff` (also allowing paren-less 0-arity `defp` migration helpers to resolve), and added Elixir 1.20.4 / OTP 29.1.1 to the CI matrix.
+
+### Changed
+- **Clearer README & HexDocs**: Rewrote the README and Hex package description in plain language with a 2-minute quickstart and collapsible VM internals.
+
 ## [0.3.10] - 2026-12-16
 
 ### Fixed

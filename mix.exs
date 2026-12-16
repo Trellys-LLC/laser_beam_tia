@@ -1,7 +1,7 @@
 defmodule LaserBeamTia.MixProject do
   use Mix.Project
 
-  @version "0.3.10"
+  @version "0.3.11"
   @source_url "https://github.com/Trellys-LLC/laser_beam_tia"
 
   def project do
