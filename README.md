@@ -14,7 +14,7 @@ Whenever it isn't 100% sure — like when you edit `mix.exs`, `mix.lock`, test m
 - **No AI or guesswork** — it tracks what actually ran inside Elixir
 - **Works out of the box** with Phoenix, LiveView, Ash, Ecto, Oban, Mox, Mimic, and umbrella apps
 
-▶ **[Watch the 80-second walkthrough](https://youtu.be/hBRQpuiBkfM)**
+▶ **[Watch the walkthrough](https://youtu.be/8PQq0cQAQkE)**
 
 ---
 
