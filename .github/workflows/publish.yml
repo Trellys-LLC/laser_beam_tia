@@ -64,4 +64,11 @@ jobs:
           if [ -z "${HEX_API_KEY}" ]; then
             unset HEX_API_KEY
           fi
+          MIX_VERSION=$(mix run --no-deps-check --no-start --no-compile -e 'IO.puts(Mix.Project.config()[:version])')
           mix hex.publish --yes
+          {
+            echo "## Hex.pm Release \`${MIX_VERSION}\`"
+            echo ""
+            echo "If Staged Publishing is enabled, approve with 1 click here:"
+            echo "https://hex.pm/dashboard/staged-releases/hexpm/laser_beam_tia/${MIX_VERSION}"
+          } >> "${GITHUB_STEP_SUMMARY}"
