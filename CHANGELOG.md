@@ -5,6 +5,11 @@ All notable changes to `laser_beam_tia` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.10] - 2026-12-16
+
+### Fixed
+- **Fail closed on macro/`using` edits in `test/support/*.ex`**: Because `*_test.exs` files are compiled at runtime by ExUnit rather than by Mix's `compile.elixir` manifest, editing a `defmacro`, `defmacrop`, or `ExUnit.CaseTemplate` `using` block inside `test/**/*.ex` now triggers a safe full-suite fallback — while pure runtime `def`/`defp` body edits in those helpers (and non-macro helpers like fixture/mock modules) remain selective.
+
 ## [0.3.9] - 2026-12-16
 
 ### Fixed

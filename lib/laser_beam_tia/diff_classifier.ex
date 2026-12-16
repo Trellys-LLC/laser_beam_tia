@@ -148,16 +148,7 @@ defmodule LaserBeamTia.DiffClassifier do
         {:halt, %{acc | full_fallback_reason: "test harness helper changed: #{file}"}}
 
       elixir_source_file?(file) ->
-        {:cont,
-         add_file_modules(
-           acc,
-           file,
-           ctx.project_cwd,
-           ctx.base_ref,
-           ctx.head_ref,
-           ctx.subdir,
-           ctx.blob_cache
-         )}
+        classify_elixir_source(acc, file, ctx, ignored_fallback?)
 
       config_file?(file) ->
         classify_config_file(
@@ -185,17 +176,59 @@ defmodule LaserBeamTia.DiffClassifier do
     end
   end
 
-  defp add_file_modules(acc, file, project_cwd, base_ref, head_ref, subdir, blob_cache) do
-    before_src = read_file_version(file, project_cwd, base_ref, subdir, blob_cache)
-    after_src = read_file_version(file, project_cwd, head_ref, subdir, blob_cache)
+  defp classify_elixir_source(acc, file, ctx, ignored_fallback?) do
+    before_src =
+      read_file_version(file, ctx.project_cwd, ctx.base_ref, ctx.subdir, ctx.blob_cache)
 
-    case maybe_function_diff(base_ref, before_src, after_src) do
+    after_src = read_file_version(file, ctx.project_cwd, ctx.head_ref, ctx.subdir, ctx.blob_cache)
+
+    case maybe_function_diff(ctx.base_ref, before_src, after_src) do
+      {:ok, %{modules: [], functions: funs}} ->
+        {:cont, %{acc | functions: funs ++ acc.functions}}
+
       {:ok, %{modules: mods, functions: funs}} ->
-        %{acc | modules: mods ++ acc.modules, functions: funs ++ acc.functions}
+        if test_support_macro_fallback?(file, before_src, after_src, ignored_fallback?) do
+          {:halt, %{acc | full_fallback_reason: "test support macro changed: #{file}"}}
+        else
+          {:cont, %{acc | modules: mods ++ acc.modules, functions: funs ++ acc.functions}}
+        end
 
       :module_fallback ->
-        mods = AstHelpers.extract_modules(before_src) ++ AstHelpers.extract_modules(after_src)
-        %{acc | modules: mods ++ acc.modules}
+        if test_support_macro_fallback?(file, before_src, after_src, ignored_fallback?) do
+          {:halt, %{acc | full_fallback_reason: "test support macro changed: #{file}"}}
+        else
+          mods = AstHelpers.extract_modules(before_src) ++ AstHelpers.extract_modules(after_src)
+          {:cont, %{acc | modules: mods ++ acc.modules}}
+        end
+    end
+  end
+
+  defp test_support_macro_fallback?(_file, _before_src, _after_src, true), do: false
+
+  defp test_support_macro_fallback?(file, before_src, after_src, false) do
+    under_test_dir?(file) and
+      (defines_macro_or_using?(before_src) or defines_macro_or_using?(after_src))
+  end
+
+  defp defines_macro_or_using?(""), do: false
+
+  defp defines_macro_or_using?(source) when is_binary(source) do
+    case Code.string_to_quoted(source) do
+      {:ok, ast} ->
+        {_ast, found?} =
+          Macro.prewalk(ast, false, fn
+            {kind, _, args} = node, _acc
+            when kind in [:defmacro, :defmacrop, :using] and is_list(args) ->
+              {node, true}
+
+            node, acc ->
+              {node, acc}
+          end)
+
+        found?
+
+      {:error, _} ->
+        true
     end
   end
 
@@ -378,10 +411,12 @@ defmodule LaserBeamTia.DiffClassifier do
 
   defp test_file?(file), do: String.ends_with?(file, "_test.exs")
 
+  defp under_test_dir?(file) do
+    String.starts_with?(file, "test/") or String.contains?(file, "/test/")
+  end
+
   defp non_test_exs_under_test?(file) do
-    String.ends_with?(file, ".exs") and
-      (String.starts_with?(file, "test/") or String.contains?(file, "/test/")) and
-      not test_file?(file)
+    String.ends_with?(file, ".exs") and under_test_dir?(file) and not test_file?(file)
   end
 
   defp elixir_source_file?(file), do: String.ends_with?(file, ".ex")

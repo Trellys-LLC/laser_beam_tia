@@ -338,6 +338,107 @@ defmodule LaserBeamTia.AdversarialSoundnessTest do
     assert prod_res.full_fallback_reason == nil
   end
 
+  test "DiffClassifier fails closed on macro/using edits in test/support/*.ex while staying selective on runtime helper body edits" do
+    dir = make_tmp_dir("test_support_macro")
+    File.mkdir_p!(Path.join(dir, "test/support"))
+
+    {_, 0} = System.cmd("git", ["init", "-q"], cd: dir)
+    {_, 0} = System.cmd("git", ["config", "user.email", "test@example.com"], cd: dir)
+    {_, 0} = System.cmd("git", ["config", "user.name", "Test"], cd: dir)
+
+    case_path = Path.join(dir, "test/support/my_case.ex")
+
+    File.write!(case_path, """
+    defmodule MyApp.MyCase do
+      use ExUnit.CaseTemplate
+
+      using do
+        quote do
+          import MyApp.MyCase
+        end
+      end
+
+      defmacro assert_custom(val) do
+        quote do
+          assert unquote(val) == :ok
+        end
+      end
+
+      def helper(x), do: x + 1
+    end
+    """)
+
+    {_, 0} = System.cmd("git", ["add", "."], cd: dir)
+    {_, 0} = System.cmd("git", ["commit", "-q", "-m", "base"], cd: dir)
+
+    # 1. Pure runtime `def helper/1` body edit stays selective (no full fallback)
+    File.write!(case_path, """
+    defmodule MyApp.MyCase do
+      use ExUnit.CaseTemplate
+
+      using do
+        quote do
+          import MyApp.MyCase
+        end
+      end
+
+      defmacro assert_custom(val) do
+        quote do
+          assert unquote(val) == :ok
+        end
+      end
+
+      def helper(x), do: x + 2
+    end
+    """)
+
+    {_, 0} = System.cmd("git", ["add", "."], cd: dir)
+    {_, 0} = System.cmd("git", ["commit", "-q", "-m", "edit runtime helper"], cd: dir)
+
+    selective =
+      DiffClassifier.classify(["test/support/my_case.ex"],
+        cwd: dir,
+        base_ref: "HEAD~1",
+        head_ref: "HEAD"
+      )
+
+    assert selective.full_fallback_reason == nil
+    assert selective.functions == ["MyApp.MyCase.helper/1"]
+
+    # 2. Editing the `defmacro` body fails closed because `*_test.exs` files are not in compile.elixir
+    File.write!(case_path, """
+    defmodule MyApp.MyCase do
+      use ExUnit.CaseTemplate
+
+      using do
+        quote do
+          import MyApp.MyCase
+        end
+      end
+
+      defmacro assert_custom(val) do
+        quote do
+          assert unquote(val) == :updated
+        end
+      end
+
+      def helper(x), do: x + 2
+    end
+    """)
+
+    {_, 0} = System.cmd("git", ["add", "."], cd: dir)
+    {_, 0} = System.cmd("git", ["commit", "-q", "-m", "edit macro"], cd: dir)
+
+    macro_fallback =
+      DiffClassifier.classify(["test/support/my_case.ex"],
+        cwd: dir,
+        base_ref: "HEAD~1",
+        head_ref: "HEAD"
+      )
+
+    assert macro_fallback.full_fallback_reason =~ "test support macro changed"
+  end
+
   test "DiffClassifier checks repo-root CI fallbacks even under :subdir" do
     res =
       DiffClassifier.classify(
