@@ -11,9 +11,8 @@ defmodule LaserBeamTia.MixProject do
       elixir: "~> 1.18",
       start_permanent: false,
       description:
-        "BEAM-native Test Impact Analysis for ExUnit: combines OTP 27+ JIT function counters, " <>
-          "Mix compile-time/macro/compile_env graphs, AST config-key & migration-table diffing, " <>
-          "Ecto/Postgrex SQL tracking, and runtime file tracing with zero runtime dependencies.",
+        "Run only the ExUnit tests affected by your git changes. Tracks executed functions, " <>
+          "compile graphs, config keys, SQL tables, and files inside the BEAM with zero runtime dependencies.",
       source_url: @source_url,
       homepage_url: @source_url,
       package: package(),
