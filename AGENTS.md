@@ -3,6 +3,7 @@
 ## Hard Rules
 - **Keep zero runtime dependencies.** `deps` in `mix.exs` must stay dev/test-only (`ex_doc`, `credo`, `dialyxir`) so any Elixir app can adopt `laser_beam_tia` without version conflicts.
 - **No unnecessary GitHub Issues.** Only use issues for outside user reports or parked backlog items; ship direct work with a clean commit, `CHANGELOG.md` entry, and version tag.
+- **Write docs like you're talking to a friend.** Keep `README.md` and descriptions plain, concise, and scannable (tuck deep VM internals under `<details>`), and run a cold-reader check before shipping major doc edits.
 
 ## Release Checklist (Hex.pm + GitHub)
 1. Bump `@version` in `mix.exs` and move `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
