@@ -373,7 +373,7 @@ defmodule LaserBeamTia.DiffClassifier.MigrationDiff do
   defp eval_static_value({var, _, ctx}, env) when is_atom(var) and is_atom(ctx) do
     case Map.fetch(env.vars, var) do
       {:ok, val} -> {:ok, val}
-      :error -> :dynamic
+      :error -> eval_inline_defp(var, [], env)
     end
   end
 
@@ -390,9 +390,13 @@ defmodule LaserBeamTia.DiffClassifier.MigrationDiff do
     end
   end
 
-  defp eval_static_value({fun, _, args}, env)
-       when is_atom(fun) and (is_list(args) or is_nil(args)) do
-    arg_list = args || []
+  defp eval_static_value({fun, _, args}, env) when is_atom(fun) and is_list(args) do
+    eval_inline_defp(fun, args, env)
+  end
+
+  defp eval_static_value(_other, _env), do: :dynamic
+
+  defp eval_inline_defp(fun, arg_list, env) do
     key = {fun, length(arg_list)}
 
     with true <- env.depth < @max_depth,
@@ -405,8 +409,6 @@ defmodule LaserBeamTia.DiffClassifier.MigrationDiff do
       _ -> :dynamic
     end
   end
-
-  defp eval_static_value(_other, _env), do: :dynamic
 
   defp eval_interpolation_parts(parts, env) do
     Enum.reduce_while(parts, {:ok, []}, fn
