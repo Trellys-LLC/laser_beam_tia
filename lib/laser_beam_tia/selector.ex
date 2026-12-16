@@ -38,13 +38,14 @@ defmodule LaserBeamTia.Selector do
   def select(%{units: units} = manifest, classification, opts \\ []) when is_map(units) do
     cwd = Keyword.get(opts, :cwd)
     all_units = units |> Map.keys() |> Enum.sort()
-    new_test_files = find_new_test_files(units, classification.test_files, cwd)
 
     always_run_tests =
       opts
       |> Keyword.get(:always_run_tests, [])
       |> filter_existing(cwd)
       |> Identifiers.sort_uniq()
+
+    new_test_files = find_new_test_files(units, classification.test_files, always_run_tests, cwd)
 
     cond do
       map_size(units) == 0 ->
@@ -391,17 +392,40 @@ defmodule LaserBeamTia.Selector do
     |> Enum.sort()
   end
 
-  defp find_new_test_files(units, changed_test_files, cwd) do
+  defp find_new_test_files(units, changed_test_files, always_run_tests, cwd) do
     known_test_files =
       units
       |> Map.values()
       |> Enum.flat_map(& &1.test_files)
       |> MapSet.new()
 
-    changed_test_files
+    always_set = MapSet.new(always_run_tests)
+
+    unindexed_on_disk =
+      if map_size(units) > 0 and is_binary(cwd) do
+        cwd
+        |> discover_disk_test_files()
+        |> Enum.reject(&MapSet.member?(always_set, &1))
+      else
+        []
+      end
+
+    (changed_test_files ++ unindexed_on_disk)
     |> Enum.reject(&MapSet.member?(known_test_files, &1))
     |> filter_existing(cwd)
     |> Identifiers.sort_uniq()
+  end
+
+  defp discover_disk_test_files(cwd) do
+    patterns = [
+      Path.join(cwd, "test/**/*_test.exs"),
+      Path.join(cwd, "apps/*/test/**/*_test.exs")
+    ]
+
+    patterns
+    |> Enum.flat_map(&Path.wildcard/1)
+    |> Enum.map(&Path.relative_to(&1, cwd))
+    |> Enum.uniq()
   end
 
   defp collect_selected_test_files(

@@ -5,6 +5,12 @@ All notable changes to `laser_beam_tia` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.9] - 2026-12-16
+
+### Fixed
+- **Auto-run unindexed test files on disk**: `LaserBeamTia.Selector.select/3` now automatically includes any `*_test.exs` file present under `cwd` (`test/` or umbrella `apps/*/test/`) that is not yet recorded in the baseline manifest (for example, a test file merged to `main` after a nightly baseline was built), closing the stale-baseline blind spot without needing a full fallback.
+- **Ignore non-`:test` `config_env()` blocks in `config/runtime.exs`**: `ConfigDiff` now skips provably non-`:test` guards without an `else` clause (`if config_env() == :prod`, `if config_env() == :dev`, `if config_env() != :test`, `if config_env() in [:dev, :prod]`, `unless config_env() == :test`), avoiding false full-suite fallbacks on production-only runtime config edits while still failing closed on `:test`, `else`, or dynamic guards.
+
 ## [0.3.8] - 2026-12-16
 
 ### Fixed

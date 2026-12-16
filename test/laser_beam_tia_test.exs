@@ -1009,6 +1009,49 @@ defmodule LaserBeamTiaTest do
                "CAUGHT"
     end
 
+    test "auto-runs unindexed *_test.exs files on disk added after a stale baseline manifest" do
+      dir =
+        Path.join(
+          System.tmp_dir!(),
+          "laser_beam_tia_stale_#{System.unique_integer([:positive])}"
+        )
+
+      File.mkdir_p!(Path.join(dir, "test/sub"))
+      File.write!(Path.join(dir, "test/indexed_test.exs"), "")
+      File.write!(Path.join(dir, "test/sub/merged_today_test.exs"), "")
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      manifest =
+        Manifest.new(%{
+          "test/indexed_test.exs" => %{
+            modules: ["MyApp.Indexed"],
+            config_keys: [],
+            db_tables: [],
+            files_read: [],
+            test_files: ["test/indexed_test.exs"]
+          }
+        })
+
+      sel =
+        Selector.select(
+          manifest,
+          %{
+            full_fallback_reason: nil,
+            modules: ["MyApp.Unrelated"],
+            config_keys: [],
+            db_tables: [],
+            files: ["lib/my_app/unrelated.ex"],
+            test_files: [],
+            changed_files: ["lib/my_app/unrelated.ex"]
+          },
+          cwd: dir
+        )
+
+      assert sel.mode == :selective
+      assert sel.new_test_files == ["test/sub/merged_today_test.exs"]
+      assert sel.selected_test_files == ["test/sub/merged_today_test.exs"]
+    end
+
     test "falls back safely on unmapped boot-time/dependency config keys and counts new tests in Markdown header" do
       manifest =
         Manifest.new(%{

@@ -12,9 +12,14 @@ defmodule LaserBeamTia.DiffClassifier.ConfigDiff do
   - Pure comment/formatting edits (identical ASTs) emit `{:ok, []}` with no fallback.
   - Untouched `import_config` lines do not force a fallback; adding, removing, or editing an
     `import_config` call fails closed.
-  - Any change to opaque statements (`if`/`case`/`cond`, `Application.put_env`, `System.put_env`,
-    `Logger.configure`, dynamic keyword lists, destructuring bindings) fails closed even if a
-    normal `config` key also changed in the same diff.
+  - Provably non-`:test` `config_env()` guards without an `else` branch (`if config_env() == :prod`,
+    `if config_env() == :dev`, `if config_env() != :test`, `if config_env() in [:dev, :prod]`,
+    `unless config_env() == :test`) are skipped so prod/dev-only edits in `config/runtime.exs` do
+    not force test fallbacks. Any `if`/`unless` with an `else` branch or a `:test`/unknown guard
+    still fails closed as opaque.
+  - Any change to other opaque statements (`if`/`case`/`cond`, `Application.put_env`,
+    `System.put_env`, `Logger.configure`, dynamic keyword lists, destructuring bindings) fails
+    closed even if a normal `config` key also changed in the same diff.
   - Tracks ordered variable bindings so multi-hop bindings and variable rebinding swaps
     invalidate every dependent key accurately.
   """
@@ -121,6 +126,16 @@ defmodule LaserBeamTia.DiffClassifier.ConfigDiff do
     record_config_call(args, node, acc)
   end
 
+  defp walk_stmt({form, _, [cond_ast, clauses]} = node, acc)
+       when form in [:if, :unless] and is_list(clauses) do
+    if non_test_only_guard?(form, cond_ast, clauses) do
+      acc
+    else
+      fp = fingerprint_expr(node, acc.bindings)
+      %{acc | opaque: acc.opaque ++ [fp]}
+    end
+  end
+
   defp walk_stmt(node, acc) do
     # Any conditional (`if`/`case`/`cond`), destructuring assignment, `Application.put_env`,
     # `System.put_env`, `Logger.configure`, etc. is recorded in `opaque` so editing it ALWAYS
@@ -128,6 +143,58 @@ defmodule LaserBeamTia.DiffClassifier.ConfigDiff do
     fp = fingerprint_expr(node, acc.bindings)
     %{acc | opaque: acc.opaque ++ [fp]}
   end
+
+  defp non_test_only_guard?(form, cond_ast, clauses) do
+    not Keyword.has_key?(clauses, :else) and eval_test_env_guard(form, cond_ast) == :always_false
+  end
+
+  defp eval_test_env_guard(:if, cond_ast), do: eval_test_env_cond(cond_ast)
+
+  defp eval_test_env_guard(:unless, cond_ast) do
+    case eval_test_env_cond(cond_ast) do
+      :always_true -> :always_false
+      :always_false -> :always_true
+      :unknown -> :unknown
+    end
+  end
+
+  defp eval_test_env_cond({op, _, [lhs, rhs]}) when op in [:==, :===] do
+    case extract_config_env_literal(lhs, rhs) do
+      {:ok, :test} -> :always_true
+      {:ok, _other} -> :always_false
+      :unknown -> :unknown
+    end
+  end
+
+  defp eval_test_env_cond({op, _, [lhs, rhs]}) when op in [:!=, :!==] do
+    case extract_config_env_literal(lhs, rhs) do
+      {:ok, :test} -> :always_false
+      {:ok, _other} -> :always_true
+      :unknown -> :unknown
+    end
+  end
+
+  defp eval_test_env_cond({:in, _, [lhs, list]}) when is_list(list) do
+    if config_env_call?(lhs) and Enum.all?(list, &is_atom/1) do
+      if :test in list, do: :always_true, else: :always_false
+    else
+      :unknown
+    end
+  end
+
+  defp eval_test_env_cond(_), do: :unknown
+
+  defp extract_config_env_literal(lhs, rhs) do
+    cond do
+      config_env_call?(lhs) and is_atom(rhs) -> {:ok, rhs}
+      config_env_call?(rhs) and is_atom(lhs) -> {:ok, lhs}
+      true -> :unknown
+    end
+  end
+
+  defp config_env_call?({:config_env, _, []}), do: true
+  defp config_env_call?({{:., _, [{:__aliases__, _, [:Config]}, :config_env]}, _, []}), do: true
+  defp config_env_call?(_), do: false
 
   defp record_config_call([app, key, val], _node, acc) when is_atom(app) do
     entry_key = Identifiers.config_key(app, extract_key_name(key))

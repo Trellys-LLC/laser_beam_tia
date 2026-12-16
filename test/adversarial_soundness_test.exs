@@ -243,6 +243,67 @@ defmodule LaserBeamTia.AdversarialSoundnessTest do
 
     assert reason =~ "opaque config change"
 
+    # Non-test config_env() blocks in config/runtime.exs do not force test fallbacks,
+    # while adding an `else:` branch or editing a `:test` branch still fails closed.
+    runtime_base = """
+    import Config
+
+    if config_env() == :prod do
+      config :my_app, :metrics_port, 9568
+    end
+
+    if config_env() != :test do
+      config :my_app, :sys1_url, System.get_env("SYS1_URL")
+    end
+    """
+
+    runtime_prod_edit = """
+    import Config
+
+    if config_env() == :prod do
+      config :my_app, :metrics_port, String.to_integer(System.get_env("METRICS_PORT") || "9568")
+      config :my_app, :extra_prod_opt, true
+    end
+
+    if config_env() != :test do
+      config :my_app, :sys1_url, System.get_env("SYS1_URL") || "https://example.test"
+    end
+
+    if config_env() in [:dev, :prod] do
+      config :my_app, :non_test_only, true
+    end
+
+    unless config_env() == :test do
+      config :my_app, :also_non_test, true
+    end
+    """
+
+    assert {:ok, []} =
+             DiffClassifier.diff_config_sources(
+               "config/runtime.exs",
+               runtime_base,
+               runtime_prod_edit
+             )
+
+    runtime_with_else =
+      runtime_base <>
+        """
+        if config_env() == :prod do
+          config :my_app, :a, 1
+        else
+          config :my_app, :a, 2
+        end
+        """
+
+    assert {:fallback, else_reason} =
+             DiffClassifier.diff_config_sources(
+               "config/runtime.exs",
+               runtime_base,
+               runtime_with_else
+             )
+
+    assert else_reason =~ "opaque config change"
+
     # Rebinding swap invalidates both dependent keys
     rebinding_base = """
     import Config
