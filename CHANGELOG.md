@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Records a module that a test stubs through `Mimic.stub/1,3`, `expect/3,4`, `reject/1,3`, or `stub_with/2`, even when its real code never runs.
   - Records a module that loses its counters during a test file (deleted, reloaded, or replaced) in a new unit field `opaque_modules`. The selector treats any change to an opaque module as a hit, and the Untested-Diff X-Ray no longer reports its functions as uncovered.
   - Attaches counters again before the next test file to deleted or autoloaded modules, and never reloads a module whose loaded code differs from its `.beam` file (an active mock).
+- **Single-tag `:exclude` from a test helper**: `mix laser_beam_tia.record --per-file` (also used by `mix test.tia --record` and `--update`) kept `ExUnit.start(exclude: :slow)` from `test/test_helper.exs` as a bare atom, while `mix test` turns it into a list. Code that reads `ExUnit.configuration()[:exclude]` as a list (for example `tag in exclude` in a `setup_all`) raised, so those files recorded no tests, and passing `--exclude` crashed with `ArgumentError`. `PerFile` now always leaves a list in `:exclude`, as `mix test` does.
 
 ## [0.3.7] - 2026-12-16
 

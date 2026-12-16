@@ -299,6 +299,20 @@ defmodule LaserBeamTiaTest do
       assert "beta.txt" in beta_entry.files_read
       refute "alpha.txt" in beta_entry.files_read
     end
+
+    test "a test helper's single :exclude tag reaches tests as a list, as under mix test" do
+      result = record_with_single_exclude_tag([])
+
+      assert result.counts.failures == 0
+      assert result.counts.excluded == 1
+    end
+
+    test "command-line :exclude tags merge with a test helper's single :exclude tag" do
+      result = record_with_single_exclude_tag(exclude: [:tia_cli_excluded])
+
+      assert result.counts.failures == 0
+      assert result.counts.excluded == 2
+    end
   end
 
   describe "CompilerGraph" do
@@ -1169,5 +1183,56 @@ defmodule LaserBeamTiaTest do
       assert Selector.disjoint?(sel_alpha, sel_beta) == true
       assert Selector.disjoint?(sel_alpha, sel_alpha) == false
     end
+  end
+
+  # Records one test file whose helper sets a single `:exclude` tag (`ExUnit.start(exclude: :slow)`
+  # style). The file asserts that `:exclude` is a list and holds tests that must stay excluded.
+  defp record_with_single_exclude_tag(ex_unit_opts) do
+    previous_exclude = Application.fetch_env(:ex_unit, :exclude)
+
+    on_exit(fn ->
+      case previous_exclude do
+        {:ok, value} -> Application.put_env(:ex_unit, :exclude, value)
+        :error -> Application.delete_env(:ex_unit, :exclude)
+      end
+    end)
+
+    uid = System.unique_integer([:positive])
+    dir = Path.join(System.tmp_dir!(), "laser_beam_tia_exclude_#{uid}")
+    test_dir = Path.join(dir, "test")
+    File.mkdir_p!(test_dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    helper = Path.join(test_dir, "test_helper.exs")
+    File.write!(helper, "ExUnit.configure(exclude: :tia_helper_excluded)\n")
+
+    File.write!(Path.join(test_dir, "exclude_test.exs"), """
+    defmodule LaserBeamTiaPerFileExclude#{uid}Test do
+      use ExUnit.Case, async: false
+
+      test "sees :exclude as a list" do
+        assert :tia_helper_excluded in ExUnit.configuration()[:exclude]
+      end
+
+      @tag :tia_helper_excluded
+      test "excluded by the helper" do
+        flunk("a test excluded by the helper ran")
+      end
+
+      @tag :tia_cli_excluded
+      test "excluded from the command line" do
+        if :tia_cli_excluded in ExUnit.configuration()[:exclude] do
+          flunk("a test excluded from the command line ran")
+        end
+      end
+    end
+    """)
+
+    PerFile.record_files(["test/exclude_test.exs"],
+      apps: [:laser_beam_tia],
+      cwd: dir,
+      test_helpers: [helper],
+      ex_unit_opts: ex_unit_opts
+    )
   end
 end

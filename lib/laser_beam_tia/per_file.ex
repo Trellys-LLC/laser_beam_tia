@@ -180,19 +180,22 @@ defmodule LaserBeamTia.PerFile do
     end
   end
 
-  defp merge_ex_unit_opts([]), do: :ok
-
+  # `mix test` always leaves a list in `:exclude`, even when a test helper passes a single tag
+  # (`ExUnit.start(exclude: :slow)`). Do the same, so code that reads
+  # `ExUnit.configuration()[:exclude]` as a list works and merging command-line tags cannot fail.
   defp merge_ex_unit_opts(ex_unit_opts) do
     existing = ExUnit.configuration()
 
-    merged =
-      Enum.map(ex_unit_opts, fn
-        {:exclude, list} -> {:exclude, Enum.uniq((existing[:exclude] || []) ++ list)}
-        {:include, list} -> {:include, Enum.uniq((existing[:include] || []) ++ list)}
-        other -> other
-      end)
+    ex_unit_opts
+    |> Keyword.put_new(:exclude, [])
+    |> Enum.map(fn
+      {key, tags} when key in [:exclude, :include] ->
+        {key, Enum.uniq(List.wrap(existing[key]) ++ tags)}
 
-    ExUnit.configure(merged)
+      other ->
+        other
+    end)
+    |> ExUnit.configure()
   end
 
   defp run_file_loop(test_files, session, cwd) do
