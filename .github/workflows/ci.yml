@@ -19,6 +19,9 @@ jobs:
           - elixir: "1.19.5"
             otp: "28.4.3"
             quality: true
+          - elixir: "1.20.4"
+            otp: "29.1.1"
+            quality: true
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1

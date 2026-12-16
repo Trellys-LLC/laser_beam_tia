@@ -349,16 +349,10 @@ defmodule LaserBeamTia.CompilerGraph do
   end
 
   defp external_resources_of(mod) do
-    case mod.__info__(:attributes) do
-      attrs when is_list(attrs) ->
-        attrs
-        |> Keyword.get_values(:external_resource)
-        |> List.flatten()
-        |> Enum.filter(&is_binary/1)
-
-      _ ->
-        []
-    end
+    mod.__info__(:attributes)
+    |> Keyword.get_values(:external_resource)
+    |> List.flatten()
+    |> Enum.filter(&is_binary/1)
   rescue
     _ -> []
   end

@@ -34,7 +34,7 @@ defmodule LaserBeamTia.Recorder do
           test_files: [String.t()]
         }
 
-  @type record :: %{
+  @type recording :: %{
           modules: [String.t()],
           functions: [String.t()],
           opaque_modules: [String.t()],
@@ -127,7 +127,7 @@ defmodule LaserBeamTia.Recorder do
   end
 
   @doc "Snapshots all signals captured since `start/1` or the last `reset/1` without stopping."
-  @spec snapshot(session(), keyword()) :: record()
+  @spec snapshot(session(), keyword()) :: recording()
   def snapshot(%{app_mods: app_mods, backend: backend, tracer: tracer} = session, opts \\ []) do
     collected = Tracer.snapshot(tracer)
     harvest = Counters.harvest(backend, app_mods)
@@ -137,7 +137,7 @@ defmodule LaserBeamTia.Recorder do
   end
 
   @doc "Stops a recording session, detaches counters/tracing/telemetry, and returns the record."
-  @spec stop(session()) :: record()
+  @spec stop(session()) :: recording()
   def stop(%{app_mods: app_mods, backend: backend, tracer: tracer} = session) do
     EctoTelemetry.detach(session.handler_id, session.ecto_events)
     collected = Tracer.stop(tracer)
@@ -153,7 +153,7 @@ defmodule LaserBeamTia.Recorder do
   end
 
   @doc "Executes `fun` while recording all signals, returning `{result, record}`."
-  @spec record(keyword(), (-> result)) :: {result, record()} when result: term()
+  @spec record(keyword(), (-> result)) :: {result, recording()} when result: term()
   def record(opts, fun) when is_list(opts) and is_function(fun, 0) do
     session = start(opts)
 

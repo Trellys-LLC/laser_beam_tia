@@ -191,7 +191,7 @@ defmodule LaserBeamTia.Git do
   defp read_entry_body(port, type, size, rest) do
     # In `-Z` mode each object payload is terminated by a single NUL byte (`size + 1`).
     case read_exact(port, rest, size + 1) do
-      {:ok, <<content::binary-size(size), _nul::binary-size(1)>>, next_buf} ->
+      {:ok, <<content::binary-size(^size), _nul::binary-size(1)>>, next_buf} ->
         if type == "blob", do: {:ok, content, next_buf}, else: {:missing, next_buf}
 
       :eof ->
@@ -213,7 +213,7 @@ defmodule LaserBeamTia.Git do
   end
 
   defp read_exact(_port, buf, needed) when byte_size(buf) >= needed do
-    <<head::binary-size(needed), rest::binary>> = buf
+    <<head::binary-size(^needed), rest::binary>> = buf
     {:ok, head, rest}
   end
 
@@ -223,7 +223,7 @@ defmodule LaserBeamTia.Git do
 
   defp collect_exact(_port, chunks, total, needed) when total >= needed do
     joined = chunks |> Enum.reverse() |> IO.iodata_to_binary()
-    <<head::binary-size(needed), rest::binary>> = joined
+    <<head::binary-size(^needed), rest::binary>> = joined
     {:ok, head, rest}
   end
 

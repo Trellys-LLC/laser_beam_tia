@@ -37,7 +37,7 @@ defmodule LaserBeamTia do
   def version, do: @version
 
   @doc "Delegates to `LaserBeamTia.Recorder.record/2`."
-  @spec record(keyword(), (-> result)) :: {result, Recorder.record()} when result: term()
+  @spec record(keyword(), (-> result)) :: {result, Recorder.recording()} when result: term()
   defdelegate record(opts, fun), to: Recorder
 
   @doc "Delegates to `LaserBeamTia.DiffClassifier.classify/2`."
