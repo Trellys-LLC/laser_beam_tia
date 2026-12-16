@@ -5,6 +5,15 @@ All notable changes to `laser_beam_tia` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Missed tests with Mimic and other module-reloading mocks**: Mimic copies a module lazily on its first stub, after coverage mode is back to `:none`, so the copy had no counters. From that test file on, no file recorded the module, and changes to it selected no tests. The recorder now:
+  - Counts copied modules through Mimic's renamed original module (`<Mod>.Mimic.Original.Module`), including `defp` functions, by rebuilding that module with counters before the next test file.
+  - Records a module that a test stubs through `Mimic.stub/1,3`, `expect/3,4`, `reject/1,3`, or `stub_with/2`, even when its real code never runs.
+  - Records a module that loses its counters during a test file (deleted, reloaded, or replaced) in a new unit field `opaque_modules`. The selector treats any change to an opaque module as a hit, and the Untested-Diff X-Ray no longer reports its functions as uncovered.
+  - Attaches counters again before the next test file to deleted or autoloaded modules, and never reloads a module whose loaded code differs from its `.beam` file (an active mock).
+
 ## [0.3.7] - 2026-12-16
 
 ### Added

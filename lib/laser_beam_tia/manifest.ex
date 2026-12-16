@@ -6,6 +6,9 @@ defmodule LaserBeamTia.Manifest do
   Each unit entry records all signals touched while running its tests:
   - `modules`: application modules entered during the test run
   - `functions`: exact `\"Mod.fun/arity\"` functions invoked during the test run (OTP 27+ JIT)
+  - `opaque_modules`: modules from `modules` whose function-level detail is unknown, because their
+    counters were lost during the run (deleted, reloaded, or replaced by a mocking library). Any
+    change to them selects the unit. Omitted from JSON when empty.
   - `config_keys`: `[\"app:key\", ...]` from runtime `Application` lookups and `compile_env`
   - `db_tables`: SQL table names touched via Ecto Telemetry and raw Postgrex queries
   - `files_read`: repo-relative paths from runtime `File.*`/`:file.*`/`Code.*` and `@external_resource`
@@ -24,6 +27,7 @@ defmodule LaserBeamTia.Manifest do
   @type unit_entry :: %{
           modules: [String.t()],
           functions: [String.t()],
+          opaque_modules: [String.t()],
           config_keys: [String.t()],
           db_tables: [String.t()],
           files_read: [String.t()],
@@ -195,6 +199,7 @@ defmodule LaserBeamTia.Manifest do
     %{
       modules: entry |> field(:modules) |> sort_uniq_strings(),
       functions: entry |> field(:functions) |> sort_uniq_strings(),
+      opaque_modules: entry |> field(:opaque_modules) |> sort_uniq_strings(),
       config_keys: entry |> field(:config_keys) |> sort_uniq_strings(),
       db_tables: entry |> field(:db_tables) |> sort_uniq_strings(),
       files_read: entry |> field(:files_read) |> sort_uniq_strings(),
@@ -219,6 +224,7 @@ defmodule LaserBeamTia.Manifest do
     %{
       modules: Identifiers.sort_uniq(a.modules ++ b.modules),
       functions: Identifiers.sort_uniq(a.functions ++ b.functions),
+      opaque_modules: Identifiers.sort_uniq(a.opaque_modules ++ b.opaque_modules),
       config_keys: Identifiers.sort_uniq(a.config_keys ++ b.config_keys),
       db_tables: Identifiers.sort_uniq(a.db_tables ++ b.db_tables),
       files_read: Identifiers.sort_uniq(a.files_read ++ b.files_read),
@@ -248,19 +254,7 @@ defmodule LaserBeamTia.Manifest do
       "recorded_at" => manifest.recorded_at,
       "git_sha" => nil_to_null(manifest.git_sha),
       "compile_dependents" => manifest.compile_dependents,
-      "units" =>
-        Map.new(manifest.units, fn {unit, entry} ->
-          {unit,
-           %{
-             "modules" => entry.modules,
-             "functions" => entry.functions,
-             "config_keys" => entry.config_keys,
-             "db_tables" => entry.db_tables,
-             "files_read" => entry.files_read,
-             "test_files" => entry.test_files,
-             "duration_ms" => nil_to_null(entry.duration_ms)
-           }}
-        end)
+      "units" => Map.new(manifest.units, fn {unit, entry} -> {unit, unit_to_wire(entry)} end)
     }
 
     runtime_deps = Map.get(manifest, :runtime_dependents, %{})
@@ -268,6 +262,23 @@ defmodule LaserBeamTia.Manifest do
     if map_size(runtime_deps) > 0,
       do: Map.put(base, "runtime_dependents", runtime_deps),
       else: base
+  end
+
+  defp unit_to_wire(entry) do
+    wire = %{
+      "modules" => entry.modules,
+      "functions" => entry.functions,
+      "config_keys" => entry.config_keys,
+      "db_tables" => entry.db_tables,
+      "files_read" => entry.files_read,
+      "test_files" => entry.test_files,
+      "duration_ms" => nil_to_null(entry.duration_ms)
+    }
+
+    case entry.opaque_modules do
+      [] -> wire
+      opaque -> Map.put(wire, "opaque_modules", opaque)
+    end
   end
 
   defp parse_wire(%{"version" => version, "units" => units} = data)
@@ -312,6 +323,7 @@ defmodule LaserBeamTia.Manifest do
   defp validate_unit_entry(entry) do
     with {:ok, modules} <- validate_string_list(Map.get(entry, "modules", [])),
          {:ok, functions} <- validate_string_list(Map.get(entry, "functions", [])),
+         {:ok, opaque_modules} <- validate_string_list(Map.get(entry, "opaque_modules", [])),
          {:ok, config_keys} <- validate_string_list(Map.get(entry, "config_keys", [])),
          {:ok, db_tables} <- validate_string_list(Map.get(entry, "db_tables", [])),
          {:ok, files_read} <- validate_string_list(Map.get(entry, "files_read", [])),
@@ -321,6 +333,7 @@ defmodule LaserBeamTia.Manifest do
        %{
          modules: Identifiers.sort_uniq(modules),
          functions: Identifiers.sort_uniq(functions),
+         opaque_modules: Identifiers.sort_uniq(opaque_modules),
          config_keys: Identifiers.sort_uniq(config_keys),
          db_tables: Identifiers.sort_uniq(db_tables),
          files_read: Identifiers.sort_uniq(files_read),

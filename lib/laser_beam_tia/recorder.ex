@@ -4,7 +4,10 @@ defmodule LaserBeamTia.Recorder do
   BEAM:
 
   1. **Functions & modules executed** — OTP 27+ native JIT `:code.set_coverage_mode(:function_counters)`
-     (with automatic `:call_count` fallback on non-JIT runtimes).
+     (with automatic `:call_count` fallback on non-JIT runtimes). Modules copied by Mimic are
+     counted through Mimic's renamed original module, and a module a test stubs through Mimic is
+     recorded as used. A module whose counters are lost during a unit (deleted, reloaded, or
+     replaced by a mocking library) is recorded in `opaque_modules`: any change to it selects the unit.
   2. **Runtime config keys** — isolated OTP 27+ `:trace` session (`:set_on_spawn`) on
      `Application` and `:application` env lookups (`get_env`, `fetch_env`, `fetch_env!`, `get_all_env`).
   3. **Compile-time config keys** — `Application.compile_env` entries from `LaserBeamTia.CompilerGraph`.
@@ -34,6 +37,7 @@ defmodule LaserBeamTia.Recorder do
   @type record :: %{
           modules: [String.t()],
           functions: [String.t()],
+          opaque_modules: [String.t()],
           config_keys: [String.t()],
           db_tables: [String.t()],
           files_read: [String.t()],
@@ -126,10 +130,10 @@ defmodule LaserBeamTia.Recorder do
   @spec snapshot(session(), keyword()) :: record()
   def snapshot(%{app_mods: app_mods, backend: backend, tracer: tracer} = session, opts \\ []) do
     collected = Tracer.snapshot(tracer)
-    {hit_mods, hit_funs} = Counters.harvest(backend, app_mods)
+    harvest = Counters.harvest(backend, app_mods)
     test_files = Keyword.get(opts, :test_files, session.test_files)
     duration_ms = Keyword.get(opts, :duration_ms)
-    build_record(hit_mods, hit_funs, collected, session, test_files, duration_ms)
+    build_record(harvest, collected, session, test_files, duration_ms)
   end
 
   @doc "Stops a recording session, detaches counters/tracing/telemetry, and returns the record."
@@ -138,14 +142,14 @@ defmodule LaserBeamTia.Recorder do
     EctoTelemetry.detach(session.handler_id, session.ecto_events)
     collected = Tracer.stop(tracer)
 
-    {hit_mods, hit_funs} =
+    harvest =
       try do
         Counters.harvest(backend, app_mods)
       after
         Counters.disable(backend, app_mods)
       end
 
-    build_record(hit_mods, hit_funs, collected, session, session.test_files, nil)
+    build_record(harvest, collected, session, session.test_files, nil)
   end
 
   @doc "Executes `fun` while recording all signals, returning `{result, record}`."
@@ -176,8 +180,20 @@ defmodule LaserBeamTia.Recorder do
     _ -> :ok
   end
 
-  defp build_record(hit_mods, hit_funs, collected, session, test_files, duration_ms) do
-    mod_names = hit_mods |> Enum.map(&Identifiers.module_name/1) |> Identifiers.sort_uniq()
+  defp build_record(
+         {hit_mods, hit_funs, opaque_mods},
+         collected,
+         session,
+         test_files,
+         duration_ms
+       ) do
+    stubbed_mods = stubbed_app_modules(collected.stubbed_modules, session.app_mods)
+
+    mod_names =
+      (hit_mods ++ stubbed_mods)
+      |> Enum.map(&Identifiers.module_name/1)
+      |> Identifiers.sort_uniq()
+
     graph = session.compiler_graph
 
     compile_env_keys =
@@ -189,6 +205,8 @@ defmodule LaserBeamTia.Recorder do
     %{
       modules: mod_names,
       functions: Identifiers.sort_uniq(hit_funs),
+      opaque_modules:
+        opaque_mods |> Enum.map(&Identifiers.module_name/1) |> Identifiers.sort_uniq(),
       config_keys: Identifiers.sort_uniq(collected.config_keys ++ compile_env_keys),
       db_tables: Identifiers.sort_uniq(collected.db_tables),
       files_read: Identifiers.sort_uniq(collected.files_read ++ external_files),
@@ -198,6 +216,15 @@ defmodule LaserBeamTia.Recorder do
         |> Identifiers.sort_uniq(),
       duration_ms: duration_ms
     }
+  end
+
+  # A test that stubs a module through Mimic depends on that module's public interface even when
+  # the real code never runs.
+  defp stubbed_app_modules([], _app_mods), do: []
+
+  defp stubbed_app_modules(stubbed, app_mods) do
+    stubbed = MapSet.new(stubbed)
+    Enum.filter(app_mods, &MapSet.member?(stubbed, &1))
   end
 
   defp collect_app_modules(apps) do

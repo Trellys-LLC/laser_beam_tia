@@ -327,16 +327,22 @@ defmodule LaserBeamTia.Selector do
     else
       recorded_funs = Map.get(entry, :functions, [])
 
-      if recorded_funs == [] do
-        # Backwards-compatibility with v2 manifests and `:call_count` module-only entries.
-        entry.modules
+      # Function-level detail is unknown for every module of a module-only entry (v2 manifests and
+      # `:call_count`), and for the entry's `opaque_modules`: any change in them is a hit.
+      module_only =
+        if recorded_funs == [], do: entry.modules, else: Map.get(entry, :opaque_modules, [])
+
+      module_hits =
+        module_only
         |> Enum.filter(&MapSet.member?(fun_mods, &1))
         |> Enum.map(&"module:#{&1}")
-      else
+
+      fn_hits =
         recorded_funs
         |> Enum.filter(&MapSet.member?(direct_funs, &1))
         |> Enum.map(&"fn:#{&1}")
-      end
+
+      module_hits ++ fn_hits
     end
   end
 
@@ -356,7 +362,14 @@ defmodule LaserBeamTia.Selector do
   end
 
   defp drop_covered_functions(entry, acc) do
-    next = Enum.reduce(Map.get(entry, :functions, []), acc, &MapSet.delete(&2, &1))
+    covered = Enum.reduce(Map.get(entry, :functions, []), acc, &MapSet.delete(&2, &1))
+
+    next =
+      case Map.get(entry, :opaque_modules, []) do
+        [] -> covered
+        opaque -> MapSet.reject(covered, &(Identifiers.mfa_module(&1) in opaque))
+      end
+
     if MapSet.size(next) == 0, do: {:halt, next}, else: {:cont, next}
   end
 

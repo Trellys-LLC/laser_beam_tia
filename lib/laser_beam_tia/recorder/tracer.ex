@@ -19,7 +19,8 @@ defmodule LaserBeamTia.Recorder.Tracer do
   @type collected :: %{
           config_keys: [String.t()],
           db_tables: [String.t()],
-          files_read: [String.t()]
+          files_read: [String.t()],
+          stubbed_modules: [module()]
         }
 
   @doc "Starts an off-heap collector process and attaches global call tracing."
@@ -177,6 +178,16 @@ defmodule LaserBeamTia.Recorder.Tracer do
       install_fn.({Postgrex, :query, :_}, sql_ms)
       install_fn.({Postgrex, :query!, :_}, sql_ms)
     end
+
+    if Code.ensure_loaded?(Mimic) do
+      # A test that stubs `Mod` depends on `Mod` even if `Mod`'s code never runs. Send only the
+      # first argument: the module, or the `&Mod.fun/arity` capture given to `reject/1`.
+      first_arg_ms = [{:"$1", [], [{:message, {:hd, :"$1"}}]}]
+
+      for fun <- [:stub, :stub_with, :expect, :reject] do
+        install_fn.({Mimic, fun, :_}, first_arg_ms)
+      end
+    end
   end
 
   defp config_app_match_spec(arities) do
@@ -241,14 +252,18 @@ defmodule LaserBeamTia.Recorder.Tracer do
     end
   end
 
-  defp empty_state(cwd), do: %{cwd: cwd, config_keys: %{}, db_tables: %{}, files_read: %{}}
-  defp empty_collected, do: %{config_keys: [], db_tables: [], files_read: []}
+  defp empty_state(cwd),
+    do: %{cwd: cwd, config_keys: %{}, db_tables: %{}, files_read: %{}, stubbed_modules: %{}}
+
+  defp empty_collected,
+    do: %{config_keys: [], db_tables: [], files_read: [], stubbed_modules: []}
 
   defp to_collected(state) do
     %{
       config_keys: state.config_keys |> Map.keys() |> Enum.sort(),
       db_tables: state.db_tables |> Map.keys() |> Enum.sort(),
-      files_read: state.files_read |> Map.keys() |> Enum.sort()
+      files_read: state.files_read |> Map.keys() |> Enum.sort(),
+      stubbed_modules: state.stubbed_modules |> Map.keys() |> Enum.sort()
     }
   end
 
@@ -271,6 +286,9 @@ defmodule LaserBeamTia.Recorder.Tracer do
 
       {:trace, _pid, :call, {Postgrex, _fun, _arity}, sql} ->
         collect_loop(record_tables(state, SqlTables.extract(sql)))
+
+      {:trace, _pid, :call, {Mimic, _fun, _args}, stubbed} ->
+        collect_loop(record_stubbed_module(state, stubbed))
 
       {:trace, _pid, :call, {Postgrex, fun, [_conn, sql | _]}} when fun in [:query, :query!] ->
         collect_loop(record_tables(state, SqlTables.extract(sql)))
@@ -316,6 +334,16 @@ defmodule LaserBeamTia.Recorder.Tracer do
     db_tables = Enum.reduce(tables, state.db_tables, &Map.put(&2, &1, true))
     %{state | db_tables: db_tables}
   end
+
+  defp record_stubbed_module(state, mod) when is_atom(mod),
+    do: %{state | stubbed_modules: Map.put(state.stubbed_modules, mod, true)}
+
+  defp record_stubbed_module(state, fun) when is_function(fun) do
+    {:module, mod} = Function.info(fun, :module)
+    record_stubbed_module(state, mod)
+  end
+
+  defp record_stubbed_module(state, _other), do: state
 
   defp coerce_path(path) when is_binary(path), do: {:ok, path}
 
